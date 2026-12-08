@@ -615,12 +615,22 @@ class InteractionGNN2(EdgeClassifierStage):
                     x, e = self.message_step(x, e, src, dst, i)
         return self.edge_output_transform(self.edge_decoder(e)).squeeze(-1)
 
+    def _edge_net_chunk(self, e, x, src, dst, i):
+        edge_net = self.edge_network if self.hparams["edge_net_recurrent"] else self.edge_network[i]
+        return edge_net(torch.cat([e, x[src], x[dst]], dim=-1))
+
+    def _edge_update(self, x, e, src, dst, i):
+        # run the edge network on chunks of edges to save memory
+        n_edges = e.shape[0]
+        chunk = self.hparams.get("edge_chunk_size")
+        if not chunk or n_edges <= chunk:
+            return self._edge_net_chunk(e, x, src, dst, i)
+        size = -(-n_edges // -(-n_edges // chunk))
+        run = partial(checkpoint, self._edge_net_chunk, use_reentrant=False) if torch.is_grad_enabled() else self._edge_net_chunk
+        return torch.cat([run(e[s:s + size], x, src[s:s + size], dst[s:s + size], i) for s in range(0, n_edges, size)], dim=0)
+
     def message_step(self, x, e, src, dst, i=None):
-        edge_inputs = torch.cat([e, x[src], x[dst]], dim=-1)  # order dst src x ?
-        if self.hparams["edge_net_recurrent"]:
-            e_updated = self.edge_network(edge_inputs)
-        else:
-            e_updated = self.edge_network[i](edge_inputs)
+        e_updated = self._edge_update(x, e, src, dst, i)
         # Update nodes
         edge_messages_from_src = self.aggr_function(
             e_updated, dst, dim=0, dim_size=x.shape[0]

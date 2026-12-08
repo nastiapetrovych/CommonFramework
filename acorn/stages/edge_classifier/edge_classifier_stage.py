@@ -254,7 +254,13 @@ class EdgeClassifierStage(LightningModule):
         timed during evaluation (not training) and logged as
         ``infer_ms`` and ``infer_ms_per_edge``.
         """
-        do_time = self.hparams.get("time_inference", False) and not self.training
+        _trainer = getattr(self, "_trainer", None)
+        predicting = _trainer is not None and _trainer.predicting
+        do_time = (
+            self.hparams.get("time_inference", False)
+            and not self.training
+            and not predicting
+        )
 
         if do_time:
             is_cuda = self.device.type == "cuda"
@@ -296,6 +302,12 @@ class EdgeClassifierStage(LightningModule):
                      on_step=True, on_epoch=True, batch_size=1, sync_dist=False)
 
         return output
+
+    def on_load_checkpoint(self, checkpoint):
+        if any(k.endswith("._weight") for k in checkpoint.get("state_dict", {})):
+            from acorn.core.quantization_utils import maybe_quantize_for_checkpoint
+
+            maybe_quantize_for_checkpoint(self, checkpoint)
 
     def configure_optimizers(self):
         optimizer, scheduler = get_optimizers(self.parameters(), self.hparams)

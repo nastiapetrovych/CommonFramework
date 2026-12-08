@@ -314,6 +314,8 @@ def get_trainer(config, default_root_dir):
     lr_monitor_callback = LearningRateMonitor(logging_interval="epoch")
 
     callbacks = [checkpoint_callback, throughput_callback, lr_monitor_callback]
+    if config.get("checkpoint_every_n_steps"):
+        callbacks.append(ModelCheckpoint(dirpath=os.path.join(config["stage_dir"], "artifacts"), filename="step-" + filename_suffix + "-{epoch}-{step}", every_n_train_steps=int(config["checkpoint_every_n_steps"]), save_top_k=1, monitor=None, save_on_train_epoch_end=False))
     if config.get("export"):
         callbacks.append(ModelExportCallback())
     if config.get("time_inference"):

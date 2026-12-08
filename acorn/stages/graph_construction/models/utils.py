@@ -58,6 +58,28 @@ def load_module_map_uproot(filename):
 # ---------------------------- Edge Building ------------------------------
 
 
+@torch.no_grad()
+def sorted_knn_radius(
+    query: torch.Tensor,
+    database: torch.Tensor,
+    r_max: float,
+    k_max: int,
+    max_chunk_elements: int = 2**28,
+) -> torch.Tensor:
+    """The k_max nearest neighbours within r_max (brute force, same output as FRNN)."""
+    k = min(k_max, database.shape[0])
+    chunk = max(1, max_chunk_elements // max(database.shape[0], 1))
+    q_list, d_list = [], []
+    for start in range(0, query.shape[0], chunk):
+        q = query[start : start + chunk]
+        dists, idxs = torch.cdist(q, database).topk(k, dim=1, largest=False)
+        keep = dists <= r_max
+        rows = torch.arange(start, start + q.shape[0], device=query.device)
+        q_list.append(rows.unsqueeze(1).expand_as(idxs)[keep])
+        d_list.append(idxs[keep])
+    return torch.stack([torch.cat(q_list), torch.cat(d_list)]).long()
+
+
 def build_edges(
     query: torch.Tensor,
     database: torch.Tensor,
@@ -90,6 +112,8 @@ def build_edges(
         )
         positive_idxs = idxs >= 0
         edge_list = torch.stack([ind[positive_idxs], idxs[positive_idxs]]).long()
+    elif backend == "sorted":
+        edge_list = sorted_knn_radius(query, database, r_max, k_max)
     else:
         edge_list = radius(database, query, r=r_max, max_num_neighbors=k_max)
 

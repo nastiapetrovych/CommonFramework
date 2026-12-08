@@ -157,7 +157,7 @@ class MetricLearning(GraphConstructionStage, LightningModule):
             indices=query_indices,
             r_max=r_train,
             k_max=knn,
-            backend="FRNN",
+            backend=self.hparams.get("knn_backend", "FRNN"),
             return_indices=False,
         )
 
@@ -372,7 +372,7 @@ class MetricLearning(GraphConstructionStage, LightningModule):
             indices=None,
             r_max=knn_radius,
             k_max=knn_num,
-            backend="FRNN",
+            backend=self.hparams.get("knn_backend", "FRNN"),
         )
 
         # Calculate truth from intersection between Prediction graph and Truth graph

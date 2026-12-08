@@ -152,6 +152,10 @@ def lightning_train(
         from .pruning_utils import setup_pruning
         setup_pruning(stage_module, trainer, config)
 
+    if config.get("quantization") or config.get("pdp"):
+        from .quantization_utils import setup_quantization
+        setup_quantization(stage_module, trainer, config)
+
     if load_only_model_parameters:
         stage_module._hparams = {**stage_module._hparams, **config}
         # Load new config to wandb

@@ -115,8 +115,12 @@ def handle_weighting(
     return weights
 
 
+def _truth_map_key(event):
+    return "track_to_edge_map" if "track_to_edge_map" in get_pyg_data_keys(event) else "truth_map"
+
+
 def handle_hard_cuts(event, hard_cuts_config):
-    true_track_mask = torch.ones_like(event.truth_map, dtype=torch.bool)
+    true_track_mask = torch.ones_like(event[_truth_map_key(event)], dtype=torch.bool)
 
     for condition_key, condition_val in hard_cuts_config.items():
         assert condition_key in get_pyg_data_keys(
@@ -235,14 +239,16 @@ def remap_from_mask(event, edge_mask):
     Takes a mask applied to the edge_index tensor, and remaps the truth_map tensor indices to match.
     """
 
+    key = _truth_map_key(event)
+    truth_map = event[key]
     truth_map_to_edges = torch.ones(event.edge_index.shape[1], dtype=torch.long) * -1
-    truth_map_to_edges[event.truth_map[event.truth_map >= 0]] = torch.arange(
-        event.truth_map.shape[0]
-    )[event.truth_map >= 0]
+    truth_map_to_edges[truth_map[truth_map >= 0]] = torch.arange(
+        truth_map.shape[0]
+    )[truth_map >= 0]
     truth_map_to_edges = truth_map_to_edges[edge_mask]
 
-    new_map = torch.ones(event.truth_map.shape[0], dtype=torch.long) * -1
+    new_map = torch.ones(truth_map.shape[0], dtype=torch.long) * -1
     new_map[truth_map_to_edges[truth_map_to_edges >= 0]] = torch.arange(
         truth_map_to_edges.shape[0]
     )[truth_map_to_edges >= 0]
-    event.truth_map = new_map.to(event.truth_map.device)
+    event[key] = new_map.to(truth_map.device)
