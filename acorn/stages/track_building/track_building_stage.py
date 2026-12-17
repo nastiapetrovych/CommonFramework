@@ -248,17 +248,10 @@ class TrackBuildingStage:
             f.write(result_summary)
 
         # First get the list of particles without duplicates
-        grouped_reco_particles = particles.groupby("particle_id")[
-            "is_reconstructed"
-        ].any()
-        # particles["is_reconstructed"] = particles["particle_id"].isin(grouped_reco_particles[grouped_reco_particles].index.values)
-        particles.loc[
-            particles["particle_id"].isin(
-                grouped_reco_particles[grouped_reco_particles].index.values
-            ),
-            "is_reconstructed",
-        ] = True
-        particles = particles.drop_duplicates(subset=["particle_id"])
+        # particle_id is only unique within an event -> group by (event_id, particle_id), as the scalar counts above do
+        particles = particles.copy()
+        particles["is_reconstructed"] = particles.groupby(["event_id", "particle_id"])["is_reconstructed"].transform("any")
+        particles = particles.drop_duplicates(subset=["event_id", "particle_id"])
 
         # Plot the results across pT and eta (if provided in conf file)
         os.makedirs(self.hparams["stage_dir"], exist_ok=True)

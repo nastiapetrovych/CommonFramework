@@ -254,6 +254,38 @@ def apply_quantization(stage_module, config):
     return q_user
 
 
+def _set_total_bits(qz, bits):
+    with torch.no_grad():
+        b = torch.full_like(qz.b.data, float(bits))
+        if torch.equal(b, qz.b.data):
+            return False
+        i = torch.minimum(qz.i.data, b - qz.k.data)
+        qz.b.data = b
+        qz.set_quantization_bits(i, b - qz.k.data - i)
+    return True
+
+
+def apply_layer_bits(stage_module, q):
+    """Set per-layer bits from ``layer_overrides`` on a model that is already quantized."""
+    from pquant.core.torch.layers import PQDense
+
+    changed = 0
+    for name, m in stage_module.named_modules():
+        if not isinstance(m, PQDense) or not m.built:
+            continue
+        s = _layer_settings(name, q)
+        m.enable_quantization = bool(s["quantize"])
+        m.quantize_input = bool(s["quantize_input"])
+        if not m.enable_quantization:
+            continue
+        changed += _set_total_bits(m.weight_quantizer, s["weight_bits"])
+        if m.quantize_input and getattr(m, "input_quantizer", None) is not None:
+            changed += _set_total_bits(m.input_quantizer, s["data_bits"])
+        if m._bias is not None and getattr(m, "bias_quantizer", None) is not None:
+            changed += _set_total_bits(m.bias_quantizer, s["bias_bits"])
+    logging.info(f"PQuantML: per-layer bits applied to the loaded quantized model ({changed} quantizers changed)")
+
+
 class _LeanFakeQuantFn(torch.autograd.Function):
     """Memory-efficient fixed-point fake quantization with a straight-through gradient."""
 
@@ -633,7 +665,10 @@ def setup_quantization(stage_module, trainer, config):
             json.dump(res[0] if res else {}, f, indent=1)
         logging.info(f"FP32 reference: {res}")
 
+    was_quantized = is_quantized(stage_module)
     apply_quantization(stage_module, config)
+    if was_quantized:
+        apply_layer_bits(stage_module, q)
     monitor = QuantizationMonitor(q, stage_dir)
     trainer.callbacks.append(monitor)
 

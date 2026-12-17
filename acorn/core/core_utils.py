@@ -316,6 +316,9 @@ def get_trainer(config, default_root_dir):
     callbacks = [checkpoint_callback, throughput_callback, lr_monitor_callback]
     if config.get("checkpoint_every_n_steps"):
         callbacks.append(ModelCheckpoint(dirpath=os.path.join(config["stage_dir"], "artifacts"), filename="step-" + filename_suffix + "-{epoch}-{step}", every_n_train_steps=int(config["checkpoint_every_n_steps"]), save_top_k=1, monitor=None, save_on_train_epoch_end=False))
+    if config.get("checkpoint_every_n_epochs"):
+        # keep a ckpt of EVERY epoch (after validation), regardless of val metric: the best-ckpt callback never saves pruned/fine-tuned PDP epochs if val_loss stays above the dense optimum
+        callbacks.append(ModelCheckpoint(dirpath=os.path.join(config["stage_dir"], "artifacts"), filename="epoch-" + filename_suffix + "-{epoch}-{" + metric_to_monitor + ":5f}", every_n_epochs=int(config["checkpoint_every_n_epochs"]), save_top_k=-1, monitor=None, save_on_train_epoch_end=False, auto_insert_metric_name=True))
     if config.get("export"):
         callbacks.append(ModelExportCallback())
     if config.get("time_inference"):
